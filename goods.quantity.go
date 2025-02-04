@@ -23,6 +23,7 @@ func (m GoodsQuantityQueryParams) validate() error {
 
 // Query 查询商品虚拟库存
 // https://seller.kuajingmaihuo.com/sop/view/867739977041685428#hm9Qgt
+// Deprecated: 使用 semiVirtualInventory.Query 代替
 func (s *goodsQuantityService) Query(ctx context.Context, params GoodsQuantityQueryParams) (items []entity.GoodsQuantity, err error) {
 	if err = params.validate(); err != nil {
 		err = invalidInput(err)
@@ -100,6 +101,8 @@ func (m GoodsQuantityUpdateRequest) validate() error {
 
 // Update 更新虚拟库存
 // https://seller.kuajingmaihuo.com/sop/view/867739977041685428#DMwO8O
+//
+//	Deprecated: 使用 semiVirtualInventory.Update 代替
 func (s *goodsQuantityService) Update(ctx context.Context, params GoodsQuantityUpdateRequest) (bool, error) {
 	if err := params.validate(); err != nil {
 		return false, err
