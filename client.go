@@ -544,7 +544,7 @@ func NewClient(cfg config.Config) *Client {
 					Shipped:   (semiOnlineOrderShippedPackageService)(xService),
 				},
 			},
-			VirtualInventory:       (semiVirtualInventoryService)(xService),
+			SalesInventory:         (semiSalesInventoryService)(xService),
 			OrderLogisticsShipment: (semiOrderLogisticsShipmentService)(xService),
 			OrderLogisticsScanForm: (semiOrderLogisticsScanFormService)(xService),
 			FreightTemplate:        (semiFreightTemplateService)(xService),

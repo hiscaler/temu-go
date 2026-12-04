@@ -21,9 +21,9 @@ func (m GoodsQuantityQueryParams) validate() error {
 	return validation.ValidateStruct(&m, validation.Field(&m.ProductSkcId, validation.Required.Error("货品 SKC ID 不能为空")))
 }
 
-// Query 查询商品虚拟库存
+// Query 查询半托管商品销售库存
 // https://agentpartner.temu.com/document?cataId=875198836203&docId=929728959750
-// Deprecated: 使用 semiVirtualInventory.Query 代替
+// Deprecated: 使用 SemiManaged.SalesInventory.Query 代替
 func (s *goodsQuantityService) Query(ctx context.Context, params GoodsQuantityQueryParams) (items []entity.GoodsQuantity, err error) {
 	if err = params.validate(); err != nil {
 		err = invalidInput(err)
@@ -99,10 +99,10 @@ func (m GoodsQuantityUpdateRequest) validate() error {
 	)
 }
 
-// Update 更新虚拟库存
+// Update 更新半托管商品销售库存
 // https://agentpartner.temu.com/document?cataId=875198836203&docId=929727846558
 //
-//	Deprecated: 使用 semiVirtualInventory.Update 代替
+//	Deprecated: 使用 SemiManaged.SalesInventory.Update 代替
 func (s *goodsQuantityService) Update(ctx context.Context, params GoodsQuantityUpdateRequest) (bool, error) {
 	if err := params.validate(); err != nil {
 		return false, err

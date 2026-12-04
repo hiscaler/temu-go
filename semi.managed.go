@@ -5,7 +5,7 @@ type semiManagedService struct {
 	Order                  semiOrderService                  // 订单
 	AfterSales             semiAfterSalesService             // 售后
 	OnlineOrder            semiOnlineOrderService            // 在线下单
-	VirtualInventory       semiVirtualInventoryService       // 虚拟库存
+	SalesInventory         semiSalesInventoryService         // 销售库存
 	OrderLogisticsShipment semiOrderLogisticsShipmentService // 订单物流信息
 	OrderLogisticsScanForm semiOrderLogisticsScanFormService // 订单物流扫描单
 	FreightTemplate        semiFreightTemplateService        // 运费模板
