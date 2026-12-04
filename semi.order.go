@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -353,6 +356,9 @@ func (s semiOrderService) CustomizationInformation(ctx context.Context, orderNum
 				Timeout: timeout,
 			}).DialContext,
 		})
+	if s.config.ProxyURL != "" {
+		httpClient.SetProxy(s.config.ProxyURL)
+	}
 	httplog.Configure(httpClient, s.config)
 	if s.debug {
 		httpClient.EnableTrace()
@@ -379,7 +385,7 @@ func (s semiOrderService) CustomizationInformation(ctx context.Context, orderNum
 				continue
 			}
 
-			headers["toa-random"] = randx.Letter(32, true)
+			headers["toa-random"] = randx.Number(32)
 			headers["toa-timestamp"] = strconv.FormatInt(time.Now().Unix(), 10)
 			sb.Reset()
 			sb.WriteString(s.config.AppSecret)
@@ -410,6 +416,59 @@ func (s semiOrderService) CustomizationInformation(ctx context.Context, orderNum
 	}
 
 	return results, nil
+}
+
+// customizationTextKey 定制文字的区域和原文，用于匹配预览项
+type customizationTextKey struct {
+	region string
+	text   string
+}
+
+// customizationFonts 仅提取能够唯一对应到预览项的文字字体
+func customizationFonts(data entity.CustomizedData, previews []entity.SemiOrderCustomizationInformationPreview) map[customizationTextKey]*gci.Font {
+	var parsed struct {
+		Surfaces []struct {
+			Regions []struct {
+				Elements []struct {
+					Type  int                        `json:"type"`
+					Index *int                       `json:"r_index"`
+					Text  string                     `json:"text"`
+					Font  *entity.CustomizedTextFont `json:"font"`
+				} `json:"elements"`
+			} `json:"regions"`
+		} `json:"surfaces"`
+	}
+	fonts := make(map[customizationTextKey]*gci.Font)
+	if json.Unmarshal([]byte(data), &parsed) != nil {
+		return fonts
+	}
+	counts := make(map[customizationTextKey]int)
+	for _, surface := range parsed.Surfaces {
+		for _, region := range surface.Regions {
+			for _, element := range region.Elements {
+				if element.Type != 2 || element.Index == nil {
+					continue
+				}
+				key := customizationTextKey{region: strconv.Itoa(*element.Index), text: element.Text}
+				counts[key]++
+				if element.Font != nil && element.Font.Name != "" {
+					fonts[key] = &gci.Font{Name: element.Font.Name, URL: element.Font.URL}
+				}
+			}
+		}
+	}
+	previewCounts := make(map[customizationTextKey]int)
+	for _, preview := range previews {
+		if preview.PreviewType == 4 && preview.CustomizedAreaId.Valid && preview.CustomizedText.Valid {
+			previewCounts[customizationTextKey{region: preview.CustomizedAreaId.String, text: preview.CustomizedText.String}]++
+		}
+	}
+	for key := range fonts {
+		if counts[key] != 1 || previewCounts[key] != 1 {
+			delete(fonts, key)
+		}
+	}
+	return fonts
 }
 
 // NormalizedCustomizationInformation 半托订单定制信息（规范化后的）查询
@@ -443,7 +502,27 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 	for i, res := range results {
 		ci := gci.NewGoodsCustomizedInformation(res.OrderSn)
 		ci.SetRawData(res)
+		fonts := customizationFonts(res.CustomizedData, res.PreviewList)
+		for _, archive := range res.CustomizedSvgList {
+			file, downloadErr := archive.CompressedFileUrl.Decode(s.config)
+			entry := gci.Archive{Filename: file.Filename}
+			if downloadErr != nil || len(file.Content) == 0 {
+				entry.Error = "定制文件下载失败"
+			} else {
+				entry.Base64 = base64.StdEncoding.EncodeToString(file.Content)
+			}
+			ci.Archives = append(ci.Archives, entry)
+		}
 		surface := gci.NewSurface()
+		if res.CustomizedType == 1 && res.CustomizedText.Valid {
+			region := gci.NewRegion()
+			if strings.TrimSpace(res.CustomizedText.String) == "" {
+				region.SetError("定制信息内容为空")
+			} else {
+				region.AddText(gci.Text{Value: res.CustomizedText.String})
+			}
+			surface.AddRegion(region)
+		}
 		for _, v := range res.PreviewList {
 			region := gci.NewRegion()
 			region.Name = v.CustomizedAreaId
@@ -475,14 +554,8 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 					region.SetError("用户上传图片地址为空")
 				}
 			case 4: // 用户定制的文本
-				if v.CustomizedText.Valid {
-					var text gci.Text
-					if text, err = gci.NewText("", v.CustomizedText.String); err == nil {
-						text.Label = v.CustomizedAreaId.ValueOrZero()
-						region.AddText(text)
-					} else {
-						region.SetError(err)
-					}
+				if v.CustomizedText.Valid && strings.TrimSpace(v.CustomizedText.String) != "" {
+					region.AddText(gci.Text{Label: v.CustomizedAreaId.ValueOrZero(), Value: v.CustomizedText.String, Font: fonts[customizationTextKey{region: v.CustomizedAreaId.ValueOrZero(), text: v.CustomizedText.String}]})
 				} else {
 					region.SetError("定制信息内容为空")
 				}
@@ -521,6 +594,9 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 				Timeout: timeout,
 			}).DialContext,
 		})
+	if s.config.ProxyURL != "" {
+		httpClient.SetProxy(s.config.ProxyURL)
+	}
 	httplog.Configure(httpClient, s.config)
 	if s.debug {
 		httpClient.EnableTrace()
@@ -531,16 +607,15 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 				var parsedURL *url.URL
 				parsedURL, err = url.Parse(surface.PreviewImage.RawUrl)
 				if err != nil {
-					ciList[i].Surfaces[j].PreviewImage.SetError(err)
-				} else {
-
+					ciList[i].Surfaces[j].PreviewImage.SetError(err.Error())
+					continue
 				}
 				filename := strings.ToLower(filepath.Base(parsedURL.Path))
 				if filename == "" {
 					ciList[i].Surfaces[j].PreviewImage.SetError("无法获取文件名")
 				} else {
 					savePath := filepath.Join(dir, filename)
-					if filex.Exists(savePath) {
+					if filex.Exists(savePath) && setCustomizationImageBase64FromFile(ciList[i].Surfaces[j].PreviewImage, savePath) {
 						ciList[i].Surfaces[j].PreviewImage.SetUrl(urlJoin(s.config.StaticFileServer, savePath))
 					} else {
 						headers["toa-random"] = randx.Letter(32, true)
@@ -553,21 +628,21 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 						}
 						sb.WriteString(s.config.AppSecret)
 						headers["toa-sign"] = strings.ToUpper(fmt.Sprintf("%x", md5.Sum([]byte(sb.String()))))
-						resp, err = httpClient.
-							SetOutputDirectory(dir).
-							R().
-							SetHeaders(headers).
-							SetOutput(filename).
-							Get(surface.PreviewImage.RawUrl)
+						resp, err = httpClient.R().SetContext(ctx).SetHeaders(headers).Get(surface.PreviewImage.RawUrl)
 						if err != nil {
-							ciList[i].Surfaces[j].PreviewImage.SetError(err)
+							ciList[i].Surfaces[j].PreviewImage.SetError(err.Error())
 						} else {
 							if resp.IsError() {
-								ciList[i].Surfaces[j].PreviewImage.SetError(resp.String())
+								ciList[i].Surfaces[j].PreviewImage.SetError(customizationImageError(resp.Body(), resp.Status()).Error())
 							} else if resp.IsSuccess() {
-								ciList[i].Surfaces[j].PreviewImage.SetUrl(urlJoin(s.config.StaticFileServer, path.Join(dir, filename)))
+								if err = saveCustomizationImage(savePath, resp.Body()); err != nil {
+									ciList[i].Surfaces[j].PreviewImage.SetError(err.Error())
+								} else {
+									ciList[i].Surfaces[j].PreviewImage.SetUrl(urlJoin(s.config.StaticFileServer, path.Join(dir, filename)))
+									setCustomizationImageBase64(ciList[i].Surfaces[j].PreviewImage, resp.Body())
+								}
 							} else {
-								ciList[i].Surfaces[j].PreviewImage.SetError(resp.String())
+								ciList[i].Surfaces[j].PreviewImage.SetError(resp.Status())
 							}
 						}
 					}
@@ -579,7 +654,7 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 						var parsedURL *url.URL
 						parsedURL, err = url.Parse(img.RawUrl)
 						if err != nil {
-							ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(err)
+							ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(err.Error())
 							continue
 						}
 						filename := strings.ToLower(filepath.Base(parsedURL.Path))
@@ -587,7 +662,7 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 							ciList[i].Surfaces[j].Regions[k].Images[kk].SetError("无法获取文件名")
 						}
 						savePath := filepath.Join(dir, filename)
-						if filex.Exists(savePath) {
+						if filex.Exists(savePath) && setCustomizationImageBase64FromFile(&ciList[i].Surfaces[j].Regions[k].Images[kk], savePath) {
 							ciList[i].Surfaces[j].Regions[k].Images[kk].SetUrl(urlJoin(s.config.StaticFileServer, savePath))
 							continue
 						}
@@ -602,21 +677,21 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 						}
 						sb.WriteString(s.config.AppSecret)
 						headers["toa-sign"] = strings.ToUpper(fmt.Sprintf("%x", md5.Sum([]byte(sb.String()))))
-						resp, err = httpClient.
-							SetOutputDirectory(dir).
-							R().
-							SetHeaders(headers).
-							SetOutput(filename).
-							Get(img.RawUrl)
+						resp, err = httpClient.R().SetContext(ctx).SetHeaders(headers).Get(img.RawUrl)
 						if err != nil {
-							ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(err)
+							ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(err.Error())
 						} else {
 							if resp.IsError() {
-								ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(resp.String())
+								ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(customizationImageError(resp.Body(), resp.Status()).Error())
 							} else if resp.IsSuccess() {
-								ciList[i].Surfaces[j].Regions[k].Images[kk].SetUrl(urlJoin(s.config.StaticFileServer, path.Join(dir, filename)))
+								if err = saveCustomizationImage(savePath, resp.Body()); err != nil {
+									ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(err.Error())
+								} else {
+									ciList[i].Surfaces[j].Regions[k].Images[kk].SetUrl(urlJoin(s.config.StaticFileServer, path.Join(dir, filename)))
+									setCustomizationImageBase64(&ciList[i].Surfaces[j].Regions[k].Images[kk], resp.Body())
+								}
 							} else {
-								ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(resp.String())
+								ciList[i].Surfaces[j].Regions[k].Images[kk].SetError(resp.Status())
 							}
 						}
 					}
@@ -626,4 +701,49 @@ func (s semiOrderService) NormalizedCustomizationInformation(ctx context.Context
 	}
 
 	return ciList, nil
+}
+
+// setCustomizationImageBase64FromFile 从已有图片文件读取 Base64
+func setCustomizationImageBase64FromFile(image *gci.Image, filename string) bool {
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		return false
+	}
+	if !strings.HasPrefix(http.DetectContentType(content), "image/") {
+		return false
+	}
+	setCustomizationImageBase64(image, content)
+	return true
+}
+
+// setCustomizationImageBase64 将图片内容写入规范化图片的 Base64 字段
+func setCustomizationImageBase64(image *gci.Image, content []byte) {
+	mimeType := http.DetectContentType(content)
+	if !strings.HasPrefix(mimeType, "image/") {
+		image.SetError("图片内容无效")
+		return
+	}
+	image.SetBase64("data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(content))
+}
+
+// saveCustomizationImage 保存下载成功的定制图片
+func saveCustomizationImage(filename string, content []byte) error {
+	if !strings.HasPrefix(http.DetectContentType(content), "image/") {
+		return customizationImageError(content, "Temu 返回的内容不是有效图片")
+	}
+	if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(filename, content, 0644)
+}
+
+// customizationImageError 解析定制图片下载失败原因
+func customizationImageError(content []byte, fallback string) error {
+	var response struct {
+		ErrorMessage string `json:"error_msg"`
+	}
+	if json.Unmarshal(content, &response) == nil && response.ErrorMessage == "NOT_IN_IP_WHITE_LIST" {
+		return errors.New("TEMU_IMAGE_IP_NOT_ALLOWED")
+	}
+	return errors.New(fallback)
 }

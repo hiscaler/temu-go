@@ -83,15 +83,24 @@ type CustomizedSurfaceImageElement struct {
 	ImageUrl  string `json:"imageUrl"`
 }
 
+// CustomizedTextFont 买家选用的文字字体
+type CustomizedTextFont struct {
+	ID           int64  `json:"font_id"`        // 字体 ID
+	Name         string `json:"font_name"`      // 字体名称
+	URL          string `json:"font_url"`       // 字体文件地址
+	ThumbnailURL string `json:"font_thumb_url"` // 字体缩略图地址
+}
+
 type CustomizedSurfaceTextElement struct {
-	Type              int    `json:"type"`
-	Require           bool   `json:"require"`
-	LengthLimit       int    `json:"lengthLimit"`
-	TextAlign         int    `json:"textAlign"`
-	Path              string `json:"path"`
-	RIndex            int    `json:"rIndex"`
-	Color             Color  `json:"color"`
-	Text              string `json:"text"`
+	Type              int                 `json:"type"`
+	Font              *CustomizedTextFont `json:"font"` // 买家选用的字体
+	Require           bool                `json:"require"`
+	LengthLimit       int                 `json:"lengthLimit"`
+	TextAlign         int                 `json:"textAlign"`
+	Path              string              `json:"path"`
+	RIndex            int                 `json:"rIndex"`
+	Color             Color               `json:"color"`
+	Text              string              `json:"text"`
 	UserPlacementData struct {
 		FontSize float64  `json:"fontSize"`
 		Position Position `json:"position"`

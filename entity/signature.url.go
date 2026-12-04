@@ -82,6 +82,9 @@ func (su SignatureUrl) Decode(cfg config.Config) (f File, err error) {
 				Timeout: timeout,
 			}).DialContext,
 		})
+	if cfg.ProxyURL != "" {
+		httpClient.SetProxy(cfg.ProxyURL)
+	}
 	httplog.Configure(httpClient, cfg)
 	if httplog.IsDebug(cfg) {
 		httpClient.EnableTrace()
@@ -90,7 +93,7 @@ func (su SignatureUrl) Decode(cfg config.Config) (f File, err error) {
 	headers := map[string]string{
 		"toa-app-key":      cfg.AppKey,
 		"toa-access-token": cfg.AccessToken,
-		"toa-random":       randx.Letter(32, true),
+		"toa-random":       randx.Number(32),
 		"toa-timestamp":    strconv.FormatInt(time.Now().Unix(), 10),
 	}
 	sb := strings.Builder{}
@@ -106,7 +109,7 @@ func (su SignatureUrl) Decode(cfg config.Config) (f File, err error) {
 	}
 	sb.WriteString(cfg.AppSecret)
 	headers["toa-sign"] = strings.ToUpper(fmt.Sprintf("%x", md5.Sum([]byte(sb.String()))))
-	resp, err := httpClient.R().SetHeaders(headers).SetOutput(filename).Get(rawUrl)
+	resp, err := httpClient.R().SetHeaders(headers).Get(rawUrl)
 	if err != nil {
 		return f, err
 	}
