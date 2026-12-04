@@ -3,6 +3,7 @@ package temu
 // 半托管专属服务
 type semiManagedService struct {
 	Order                  semiOrderService                  // 订单
+	AfterSales             semiAfterSalesService             // 售后
 	OnlineOrder            semiOnlineOrderService            // 在线下单
 	VirtualInventory       semiVirtualInventoryService       // 虚拟库存
 	OrderLogisticsShipment semiOrderLogisticsShipmentService // 订单物流信息

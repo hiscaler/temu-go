@@ -111,6 +111,14 @@ func baseUrl(typ, region, env string, proxies config.RegionEnvUrls) string {
 		"bg.logistics.shipped.package.confirm":        "",
 		"bg.order.unshipped.package.get":              "",
 		"bg.order.list.v2.get":                        "",
+		"bg.aftersales.parentaftersales.list.get":     "",
+		"bg.aftersales.aftersales.list.get":           "",
+		"temu.aftersales.parentaftersales.detail.get": "",
+		"temu.aftersales.refund.issue":                "",
+		"temu.aftersales.upload.returnlabel":          "",
+		"temu.aftersales.returnlabel.prepare.get":     "",
+		"temu.aftersales.carrier.get":                 "",
+		"temu.aftersales.signature.get":               "",
 		"bg.order.amount.query":                       "",
 		"bg.logistics.shipment.v2.get":                entity.AmericanRegion,
 		"temu.track.trackinginfo.get":                 entity.AmericanRegion,
@@ -521,7 +529,8 @@ func NewClient(cfg config.Config) *Client {
 			VirtualInventory: (jitVirtualInventoryService)(xService),
 		},
 		SemiManaged: semiManagedService{
-			Order: (semiOrderService)(xService),
+			Order:      (semiOrderService)(xService),
+			AfterSales: (semiAfterSalesService)(xService),
 			OnlineOrder: semiOnlineOrderService{
 				Logistics: semiOnlineOrderLogisticsService{
 					ServiceProvider: (semiOnlineOrderLogisticsServiceProviderService)(xService),
