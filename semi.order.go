@@ -63,9 +63,10 @@ type SemiOrderQueryParams struct {
 	// 2. 数组只传入 fulfillByCooperativeWarehouse，只返回合作仓履约子订单列表
 	// 3. 数组传入 fulfillBySeller 和 fulfillByCooperativeWarehouse，返回卖家履约子订单列表+合作仓履约子订单列表
 	// 4. fulfillmentTypeList不传或者传了为空，默认返回卖家履约子订单列表
-	FulfillmentTypeList []string    `json:"fulfillmentTypeList,omitempty"` // 子订单履约类型
-	ParentOrderLabel    []string    `json:"parentOrderLabel,omitempty"`    // PO 单订单状态标签
-	SortBy              null.String `json:"sortby,omitempty"`              // 排序依据，倒序输出。默认按照订单创建时间，对应枚举为：updateTime、createTime
+	FulfillmentTypeList     []string    `json:"fulfillmentTypeList,omitempty"`     // 子订单履约类型
+	ParentOrderLabel        []string    `json:"parentOrderLabel,omitempty"`        // PO 单订单状态标签
+	PackageAbnormalTypeList []string    `json:"packageAbnormalTypeList,omitempty"` // 发货后的包裹物流异常筛选
+	SortBy                  null.String `json:"sortby,omitempty"`                  // 排序依据，倒序输出。默认按照订单创建时间，对应枚举为：updateTime、createTime
 }
 
 func (m SemiOrderQueryParams) validate() error {
